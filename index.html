@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#e9edf2">
+<meta name="theme-color" content="#0b0d13">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>AJKUBE – Timer, cours et résolveur de Rubik’s Cube</title>
@@ -45,9 +45,39 @@
 <section class="view" id="vLesson">
   <div class="lv-head"><button class="btn alt" id="lsBack" aria-label="Retour au parcours">‹ Parcours</button><div><h2 id="lsTitle"></h2><small class="stat" id="lsSub"></small></div></div>
   <div class="tip-box" id="lsTip"></div>
-  <p class="hint" style="margin:0 0 10px">Sur chaque case : <b>✎</b> = J’apprends, <b>✓</b> = C’est bon. Touche le cube pour voir l’aperçu.</p>
+  <p class="hint" style="margin:0 0 10px">Choisis un cas pour ouvrir sa fiche. <b>✎</b> = J’apprends, <b>✓</b> = C’est bon.</p>
   <div class="tiles" id="lsTiles"></div>
   <div id="lsNav"></div>
+</section>
+<section class="view" id="vCase">
+  <div class="case-head">
+    <button class="btn alt" id="caseBack">‹ Liste des cours</button>
+    <div><small id="caseLevel"></small><h2 id="caseTitle"></h2></div>
+  </div>
+  <div class="card demo-card" id="demoCard">
+    <div class="demo-bar" id="demoBar">
+      <div class="demo-top">
+        <div><strong id="demoName">Algorithme</strong> <small id="demoSub" style="opacity:.75"></small> <span class="ok" id="dOk">✓ résolu</span></div>
+        <div class="btns" style="flex-wrap:nowrap"><button class="btn dn" id="dPrev" aria-label="Cas précédent">‹</button><button class="btn dn" id="dNext" aria-label="Cas suivant">›</button></div>
+      </div>
+      <div class="demo-moves" id="demoMoves"></div>
+    </div>
+    <div class="stage stage-s case-stage" id="stage2"></div>
+    <div class="dinfo"><div class="alg-desc" id="dDesc"></div><div class="alg-seq" id="dSeq"></div></div>
+    <div class="variant-box" id="variantBox" hidden>
+      <label for="variantSelect">Variantes de cet algorithme</label>
+      <select id="variantSelect"></select>
+      <form id="variantForm">
+        <input id="variantName" aria-label="Nom de la variante" placeholder="Nom (ex. plus simple)">
+        <input id="variantSeq" aria-label="Séquence de la variante" placeholder="Algorithme (ex. R U R' U')">
+        <button class="btn alt" type="submit">+ Ajouter une variante</button>
+      </form>
+      <small id="variantMessage" role="status">Enregistre tes options, puis choisis celle qui te convient.</small>
+    </div>
+    <div class="dc"><button id="dSetup">↺ Départ</button><button id="dStep">Pas +1</button><button id="dPlay" class="pri">▶ Animer</button></div>
+    <div class="dspd">Vitesse <select id="demoSpd"><option value="520">Lent</option><option value="320" selected>Normal</option><option value="150">Rapide</option></select></div>
+    <div class="dset"><button id="dLearn" class="s-learn">📖 J’apprends</button><button id="dOkB" class="s-ok">✓ C’est bon</button><button id="dFavB" class="f" aria-label="Favori">☆</button></div>
+  </div>
 </section>
 <section class="view" id="vFavs">
   <div class="lv-head"><button class="btn alt" id="favBack" aria-label="Retour au parcours">‹ Parcours</button><div><h2>⭐ Mes favoris</h2><small class="stat" id="favCount"></small></div></div>
@@ -67,26 +97,6 @@
   <div class="card" style="margin-top:14px"><button class="btn big" id="svSolve">🧠 Résoudre</button><div id="svOut"></div></div>
 </section>
 </div>
-
-<div id="sheetBg"></div>
-<button id="sheetX" aria-label="Fermer l’aperçu">✕</button>
-<div class="card demo-card" id="demoCard" role="dialog" aria-label="Animation du cas">
-  <div class="grip"></div>
-  <div class="demo-bar" id="demoBar">
-    <div class="demo-top">
-      <div><strong id="demoName">Algorithme</strong> <small id="demoSub" style="opacity:.75"></small> <span class="ok" id="dOk">✓ résolu</span></div>
-      <div class="btns" style="flex-wrap:nowrap"><button class="btn dn" id="dPrev" aria-label="Cas précédent">‹</button><button class="btn dn" id="dNext" aria-label="Cas suivant">›</button><button class="btn dn" id="dClose" aria-label="Fermer">✕</button></div>
-    </div>
-    <div class="demo-moves" id="demoMoves"></div>
-  </div>
-  <div class="stage stage-s" id="stage2"></div>
-  <div class="dinfo"><div class="alg-desc" id="dDesc"></div><div class="alg-seq" id="dSeq"></div></div>
-  <div class="dc"><button id="dSetup">↺ Départ</button><button id="dStep">Pas +1</button><button id="dPlay" class="pri">▶ Animer</button></div>
-  <div class="dspd">Vitesse <select id="demoSpd"><option value="520">Lent</option><option value="320" selected>Normal</option><option value="150">Rapide</option></select></div>
-  <div class="dset"><button id="dLearn" class="s-learn">📖 J’apprends</button><button id="dOkB" class="s-ok">✓ C’est bon</button><button id="dFavB" class="f" aria-label="Favori">☆</button></div>
-  <button class="dclose" id="dClose2">Fermer</button>
-</div>
-
 
 <script src="js/vendor/min2phase.js" defer></script>
 <script src="js/cube3d.js" defer></script>

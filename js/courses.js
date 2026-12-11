@@ -1,15 +1,26 @@
 /* Cubix — cours : suivi, favoris, parcours (carte), leçons, mini cubes et feuille d'animation */
 let demo={algo:null,idx:0,playing:false};
 /* ---------- suivi (J'apprends / C'est bon), favoris, mini cubes ---------- */
-let prog={},favs=new Set();
-try{prog=JSON.parse(localStorage.getItem('cubix.prog')||'{}');Object.keys(prog).forEach(k=>{if(prog[k]==='no')prog[k]='learn'});favs=new Set(JSON.parse(localStorage.getItem('cubix.fav')||'[]'))}catch(e){}
+let prog={},favs=new Set(),variants={},variantChoice={};
+try{
+  prog=JSON.parse(localStorage.getItem('cubix.prog')||'{}');
+  Object.keys(prog).forEach(k=>{if(prog[k]==='no')prog[k]='learn'});
+  favs=new Set(JSON.parse(localStorage.getItem('cubix.fav')||'[]'));
+  variants=JSON.parse(localStorage.getItem('cubix.variants')||'{}');
+  variantChoice=JSON.parse(localStorage.getItem('cubix.variantChoice')||'{}');
+}catch(e){}
 const aid=a=>a.cat+'|'+a.title+'|'+a.seq;
 const ALL=Object.entries(COURSES).flatMap(([lv,c])=>c.algos.map(a=>(a.lv=lv,a.id=aid(a),a)));
 ALL.forEach((a,i)=>a.k=i);
 const LVN={n1:'N1',cfop:'CFOP',adv:'Avancé'};
 const stOf=a=>prog[a.id]||'none';
 const cnt=l=>l.filter(a=>stOf(a)==='ok').length,cntL=l=>l.filter(a=>stOf(a)==='learn').length;
-const store=()=>{try{localStorage.setItem('cubix.prog',JSON.stringify(prog));localStorage.setItem('cubix.fav',JSON.stringify([...favs]))}catch(e){}};
+const store=()=>{try{
+  localStorage.setItem('cubix.prog',JSON.stringify(prog));
+  localStorage.setItem('cubix.fav',JSON.stringify([...favs]));
+  localStorage.setItem('cubix.variants',JSON.stringify(variants));
+  localStorage.setItem('cubix.variantChoice',JSON.stringify(variantChoice));
+}catch(e){}};
 function refresh(){renderMap();renderLesson();renderFav();syncSheet()}
 function setProg(a,v){if(prog[a.id]===v)delete prog[a.id];else prog[a.id]=v;store();refresh()}
 function toggleFav(a){if(favs.has(a.id))favs.delete(a.id);else favs.add(a.id);store();refresh()}
@@ -89,7 +100,9 @@ function renderFav(){
 function tileClick(e){
   const b=e.target.closest('button[data-act]');if(!b)return;
   const t=b.closest('.tile'),a=ALL[+t.dataset.k];if(!a)return;
-  if(b.dataset.act==='open'){openDemo(a,true,[...t.closest('#lsTiles,#favGrid').querySelectorAll('.tile')].map(x=>ALL[+x.dataset.k]))}
+  if(b.dataset.act==='open'){
+    location.hash=t.closest('#favGrid')?'cours/favoris/'+a.k:'cours/'+a.cat+'/'+a.k;
+  }
   else setProg(a,b.dataset.act)} // ✎ = J'apprends, ✓ = C'est bon, sans ouvrir l'aperçu
 $('#map').onclick=e=>{const b=e.target.closest('[data-l]');if(b)location.hash='cours/'+b.dataset.l};
 $('#mapSum').onclick=e=>{
@@ -104,35 +117,55 @@ $('#lsNav').onclick=e=>{
 
 const C2=makeCube($('#stage2'),o=>$('#dOk').classList.toggle('on',o.hist.length>0&&o.solved()));
 let demoCtx=[];
-function openDemo(algo,autoPlay,ctx){
-  const first=!$('#demoCard').classList.contains('on');
-  const d=demo={algo,idx:0,playing:false,tokens:algo.seq.trim().split(/\s+/)};
+let caseReturn='#cours';
+function choicesFor(algo){return [{name:'Algorithme de référence',seq:algo.seq},...(variants[algo.id]||[])]}
+function renderVariantSelect(algo,selectedSeq){
+  const select=$('#variantSelect'),choices=choicesFor(algo);
+  select.replaceChildren();
+  choices.forEach((v,i)=>{
+    const option=document.createElement('option');
+    option.value=String(i);
+    option.textContent=`${v.name} · ${v.seq.split(/\s+/).length} mouvements`;
+    select.appendChild(option);
+  });
+  select.value=String(Math.max(0,choices.findIndex(v=>v.seq===selectedSeq)));
+}
+function openDemo(algo,ctx){
+  const choices=choicesFor(algo);
+  const chosen=choices.find(v=>v.seq===variantChoice[algo.id])||choices[0];
+  const d=demo={algo,idx:0,playing:false,tokens:chosen.seq.trim().split(/\s+/),variantSeq:chosen.seq};
   if(ctx)demoCtx=ctx;
   const cat=COURSES[algo.lv].cats.find(c=>c.id===algo.cat);
   $('#demoName').textContent=algo.title;
   $('#demoSub').textContent='('+algo.tag+')';
+  $('#caseLevel').textContent=LVN[algo.lv]+' · '+(cat?cat.name:'');
+  $('#caseTitle').textContent=algo.title;
   $('#dDesc').innerHTML='<small style="color:var(--mu)">'+LVN[algo.lv]+' · '+(cat?cat.name:'')+'</small><br>'+algo.desc;
-  $('#dSeq').textContent=algo.seq;
-  setSheet(true);
-  syncSheet();
-  if(first)C2.resetView();
+  $('#dSeq').textContent=chosen.seq;
+  const box=$('#variantBox');
+  box.hidden=algo.lv!=='cfop';
+  if(algo.lv==='cfop'){
+    renderVariantSelect(algo,chosen.seq);
+    $('#variantMessage').textContent='Choisis une variante ou ajoute la tienne. Tes choix restent enregistrés sur cet appareil.';
+  }
+  syncCase();
+  C2.resetView();
   C2.build();
-  C2.instant(expandSeq(algo.seq).reverse().map(inv)); // le cas de départ apparaît d'un coup, sans animation
+  C2.instant(expandSeq(chosen.seq).reverse().map(inv));
   C2.hist=[];C2.changed();
   updateDemoMoves();
-  if(autoPlay)setTimeout(()=>{if(demo===d)playDemo()},650);
 }
 
 function updateDemoMoves(){
   if(!demo.algo)return;
   $('#demoMoves').innerHTML=demo.tokens.map((t,i)=>`<span class="${i===demo.idx&&demo.playing?'act':i<demo.idx?'done':''}">${t}</span>`).join('');
   $('#dPlay').textContent=demo.playing?'⏸ Pause':'▶ Animer';
-  syncSheet();
+  syncCase();
 }
 
 async function stepDemo(){
   if(!demo.algo)return;
-  if(demo.idx>=demo.tokens.length){openDemo(demo.algo,false);return}
+  if(demo.idx>=demo.tokens.length){openDemo(demo.algo,demoCtx);return}
   const d=demo,spd=+$('#demoSpd').value||320,moves=expandSeq(d.tokens[d.idx]);
   updateDemoMoves();
   for(const m of moves){await C2.turn(m,spd,true)}
@@ -143,7 +176,7 @@ async function stepDemo(){
 
 async function playDemo(){
   if(!demo.algo||demo.playing)return;
-  if(demo.idx>=demo.tokens.length){openDemo(demo.algo,true);return}
+  if(demo.idx>=demo.tokens.length){const a=demo.algo;openDemo(a,demoCtx);playDemo();return}
   const d=demo;d.playing=true;
   updateDemoMoves();
   while(demo===d&&d.playing&&d.idx<d.tokens.length){
@@ -156,37 +189,47 @@ async function playDemo(){
 $('#dSetup').onclick=()=>{if(demo.algo)openDemo(demo.algo,false)};
 $('#dStep').onclick=()=>{demo.playing=false;stepDemo()};
 $('#dPlay').onclick=()=>{if(demo.playing){demo.playing=false;updateDemoMoves()}else playDemo()};
-function syncSheet(){
+function syncCase(){
   if(!demo.algo)return;
   const a=demo.algo,v=stOf(a),f=favs.has(a.id);
   $('#dLearn').classList.toggle('on',v==='learn');$('#dOkB').classList.toggle('on',v==='ok');
   $('#dFavB').classList.toggle('on',f);$('#dFavB').textContent=f?'★':'☆';
   const i=demoCtx.indexOf(a);$('#dPrev').disabled=i<1;$('#dNext').disabled=i<0||i>=demoCtx.length-1}
-function stepCase(d){const n=demoCtx[demoCtx.indexOf(demo.algo)+d];if(n){demo.playing=false;openDemo(n,true)}}
+function stepCase(d){const n=demoCtx[demoCtx.indexOf(demo.algo)+d];if(n){demo.playing=false;openDemo(n,demoCtx)}}
 $('#dPrev').onclick=()=>stepCase(-1);$('#dNext').onclick=()=>stepCase(1);
-function setSheet(on){
-  const c=$('#demoCard'),was=c.classList.contains('on');
-  c.classList.toggle('on',on);document.body.classList.toggle('so',on);c.style.transform='';
-  if(on&&!was){try{history.pushState({sheet:1},'')}catch(e){}} // le bouton Retour du téléphone ferme l'aperçu
+function selectVariant(index){
+  if(!demo.algo)return;
+  const choice=choicesFor(demo.algo)[index];if(!choice)return;
+  variantChoice[demo.algo.id]=choice.seq;store();
+  demo.variantSeq=choice.seq;demo.tokens=choice.seq.trim().split(/\s+/);demo.idx=0;demo.playing=false;
+  $('#dSeq').textContent=choice.seq;
+  C2.build();C2.instant(expandSeq(choice.seq).reverse().map(inv));C2.hist=[];C2.changed();
+  updateDemoMoves();
 }
+$('#variantSelect').onchange=e=>selectVariant(+e.target.value);
+function solvesCase(algo,sequence){
+  const cs=stateOf([...expandSeq(algo.seq).reverse().map(inv),...expandSeq(sequence)]);
+  return cs.every((c,i)=>{
+    const home=[Math.floor(i/9)-1,Math.floor(i/3)%3-1,i%3-1];
+    return c.p.every((n,j)=>n===home[j])&&c.st.every(([normal,color])=>COL[app(c.R,normal).map(Math.round).join()]===color);
+  });
+}
+$('#variantForm').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('#variantName').value.trim(),seq=$('#variantSeq').value.trim(),tokens=seq?seq.split(/\s+/):[];
+  const valid=tokens.length&&tokens.every(t=>/^[RLUDFBMrlx](?:2|')?$/.test(t));
+  if(!valid){$('#variantMessage').textContent='Séquence invalide : utilise les mouvements R, L, U, D, F, B, M, r, l ou x.';return}
+  if(!solvesCase(demo.algo,seq)){$('#variantMessage').textContent='Cette variante ne résout pas ce cas. Vérifie la séquence.';return}
+  const list=variants[demo.algo.id]||(variants[demo.algo.id]=[]);
+  if(choicesFor(demo.algo).some(v=>v.seq===seq)){$('#variantMessage').textContent='Cette séquence est déjà dans la liste.';return}
+  list.push({name:name||'Ma variante '+(list.length+1),seq});store();
+  $('#variantName').value='';$('#variantSeq').value='';
+  renderVariantSelect(demo.algo,seq);
+  $('#variantMessage').textContent='Variante ajoutée. Compare-la avec les autres pour choisir celle qui te convient.';
+  selectVariant(+$('#variantSelect').value);
+};
 $('#dLearn').onclick=()=>{if(demo.algo)setProg(demo.algo,'learn')};
 $('#dOkB').onclick=()=>{if(demo.algo)setProg(demo.algo,'ok')};
 $('#dFavB').onclick=()=>{if(demo.algo)toggleFav(demo.algo)};
-
-function closeDemo(){
-  const was=$('#demoCard').classList.contains('on');
-  demo.playing=false;demo.algo=null;setSheet(false);
-  if(was&&history.state&&history.state.sheet){try{history.back()}catch(e){}}
-}
-addEventListener('popstate',()=>{if($('#demoCard').classList.contains('on')){demo.playing=false;demo.algo=null;setSheet(false)}});
-$('#sheetX').onclick=closeDemo;$('#dClose2').onclick=closeDemo;
-(()=>{ // glisser la poignée vers le bas pour fermer
-  const g=document.querySelector('.grip'),c=$('#demoCard');let y0=null;
-  g.addEventListener('pointerdown',e=>{y0=e.clientY;try{g.setPointerCapture(e.pointerId)}catch(_){}c.style.transition='none'});
-  g.addEventListener('pointermove',e=>{if(y0!==null)c.style.transform=`translateY(${Math.max(0,e.clientY-y0)}px)`});
-  const end=e=>{if(y0===null)return;const d=e.clientY-y0;y0=null;c.style.transition='';if(d>80)closeDemo();else c.style.transform=''};
-  g.addEventListener('pointerup',end);g.addEventListener('pointercancel',end)})();
-$('#dClose').onclick=closeDemo;
-$('#sheetBg').onclick=closeDemo; // toucher en dehors de la feuille ferme l'animation
-addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#demoCard').classList.contains('on'))closeDemo()});
+$('#caseBack').onclick=()=>{demo.playing=false;location.hash=caseReturn};
 
