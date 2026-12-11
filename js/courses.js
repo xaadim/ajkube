@@ -130,6 +130,49 @@ function renderVariantSelect(algo,selectedSeq){
   });
   select.value=String(Math.max(0,choices.findIndex(v=>v.seq===selectedSeq)));
 }
+const pieceKey=cubie=>cubie.st.map(([,color])=>color).sort().join('|');
+function movedPieces(sequence){
+  return new Set(stateOf(expandSeq(sequence)).flatMap((cubie,i)=>{
+    const home=[Math.floor(i/9)-1,Math.floor(i%9/3)-1,i%3-1];
+    return cubie.p.some((position,axis)=>position!==home[axis])?[pieceKey(cubie)]:[];
+  }));
+}
+function focusForCase(algo,cubie){
+  const colors=cubie.st.map(([,color])=>color),has=color=>colors.includes(color);
+  const piece=(...wanted)=>colors.length===wanted.length&&wanted.every(has);
+  const white='#f4f4f0',yellow='#ffd23a',green='#1fb26b',orange='#ff8a2a';
+  if(algo.tag.startsWith('X-Cross')){
+    return colors.length===2&&has(white)||piece(white,green,orange)||piece(green,orange);
+  }
+  if(algo.cat.startsWith('f2l_')||algo.cat==='c_f2l'||algo.cat==='a_xcross'){
+    return piece(white,green,orange)||piece(green,orange);
+  }
+  if(algo.cat==='c_cross'||/Cross|Croix/i.test(algo.tag+' '+algo.title)){
+    return colors.length===2&&has(white);
+  }
+  if(['c_oll','c_pll','a_oll','a_pll'].includes(algo.cat)){
+    return has(yellow)&&colors.length>1;
+  }
+  if(algo.cat==='n1_jaune'){
+    const edge=/arête|arêtes/i.test(algo.tag+' '+algo.title);
+    return colors.length===(edge?2:3)&&has(yellow);
+  }
+  if(algo.cat==='n1_belge'){
+    if(/2ème Couronne/.test(algo.tag))return colors.length===2&&!has(white)&&!has(yellow);
+    return colors.length===3&&has(white);
+  }
+  return true;
+}
+function showCaseCube(algo,sequence){
+  C2.build();
+  C2.instant(expandSeq(sequence).reverse().map(inv));
+  C2.hist=[];C2.changed();
+  const moved=movedPieces(sequence);
+  const focus=C2.cubies.filter(cubie=>focusForCase(algo,cubie));
+  const changed=focus.filter(cubie=>moved.has(pieceKey(cubie)));
+  const visible=new Set((changed.length?changed:focus).map(pieceKey));
+  C2.highlight(cubie=>visible.has(pieceKey(cubie)));
+}
 function openDemo(algo,ctx){
   const choices=choicesFor(algo);
   const chosen=choices.find(v=>v.seq===variantChoice[algo.id])||choices[0];
@@ -150,9 +193,7 @@ function openDemo(algo,ctx){
   }
   syncCase();
   C2.resetView();
-  C2.build();
-  C2.instant(expandSeq(chosen.seq).reverse().map(inv));
-  C2.hist=[];C2.changed();
+  showCaseCube(algo,chosen.seq);
   updateDemoMoves();
 }
 
@@ -203,7 +244,7 @@ function selectVariant(index){
   variantChoice[demo.algo.id]=choice.seq;store();
   demo.variantSeq=choice.seq;demo.tokens=choice.seq.trim().split(/\s+/);demo.idx=0;demo.playing=false;
   $('#dSeq').textContent=choice.seq;
-  C2.build();C2.instant(expandSeq(choice.seq).reverse().map(inv));C2.hist=[];C2.changed();
+  showCaseCube(demo.algo,choice.seq);
   updateDemoMoves();
 }
 $('#variantSelect').onchange=e=>selectVariant(+e.target.value);

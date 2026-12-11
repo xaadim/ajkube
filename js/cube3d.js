@@ -22,6 +22,13 @@ function makeCube(host,onChange){
   const parse=name=>{const [ax,ly,dir]=MV[name[0]],k=name.endsWith('2')?2:1,sg=name.endsWith("'")?-1:1;return {ax,ly,k,tot:dir*sg*k*Math.PI/2}};
   o.changed=()=>onChange&&onChange(o);
   o.solved=()=>o.cubies.every(c=>c.st.every(([n,col])=>COL[app(c.R,n).map(Math.round).join()]===col));
+  o.highlight=predicate=>o.cubies.forEach(c=>{
+    const active=predicate(c);
+    c.st.forEach(([,color,sticker])=>{
+      sticker.style.background=active?color:'#777';
+      sticker.style.opacity=active?'1':'.95';
+    });
+  });
   o.resetView=()=>{o.view={x:-25,y:-35};setView()};
   o.build=()=>{
     o.gen++;o.queue=Promise.resolve();el.innerHTML='';o.cubies=[];o.hist=[];
