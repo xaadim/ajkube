@@ -1,13 +1,14 @@
 /* Cubix — cours : suivi, favoris, parcours (carte), leçons, mini cubes et feuille d'animation */
 let demo={algo:null,idx:0,playing:false};
 /* ---------- suivi (J'apprends / C'est bon), favoris, mini cubes ---------- */
-let prog={},favs=new Set(),variants={},variantChoice={};
+let prog={},favs=new Set(),variants={},variantChoice={},suggestionCache={};
 try{
   prog=JSON.parse(localStorage.getItem('cubix.prog')||'{}');
   Object.keys(prog).forEach(k=>{if(prog[k]==='no')prog[k]='learn'});
   favs=new Set(JSON.parse(localStorage.getItem('cubix.fav')||'[]'));
   variants=JSON.parse(localStorage.getItem('cubix.variants')||'{}');
   variantChoice=JSON.parse(localStorage.getItem('cubix.variantChoice')||'{}');
+  suggestionCache=JSON.parse(localStorage.getItem('cubix.suggestionCache')||'{}');
 }catch(e){}
 const aid=a=>a.cat+'|'+a.title+'|'+a.seq;
 const ALL=Object.entries(COURSES).flatMap(([lv,c])=>c.algos.map(a=>(a.lv=lv,a.id=aid(a),a)));
@@ -20,6 +21,7 @@ const store=()=>{try{
   localStorage.setItem('cubix.fav',JSON.stringify([...favs]));
   localStorage.setItem('cubix.variants',JSON.stringify(variants));
   localStorage.setItem('cubix.variantChoice',JSON.stringify(variantChoice));
+  localStorage.setItem('cubix.suggestionCache',JSON.stringify(suggestionCache));
 }catch(e){}};
 function refresh(){renderMap();renderLesson();renderFav();syncSheet()}
 function setProg(a,v){if(prog[a.id]===v)delete prog[a.id];else prog[a.id]=v;store();refresh()}
@@ -115,10 +117,154 @@ $('#lsNav').onclick=e=>{
   const g=e.target.closest('[data-go]');if(g){location.hash='cours/'+g.dataset.go;return}
   if(e.target.closest('[data-all]')){const l=LESSONS.find(x=>x.id===curLesson),all=cnt(l.algos)===l.algos.length;l.algos.forEach(a=>{if(all)delete prog[a.id];else prog[a.id]='ok'});store();refresh()}};
 
-const C2=makeCube($('#stage2'),o=>$('#dOk').classList.toggle('on',o.hist.length>0&&o.solved()));
+const C2=makeCube($('#stage2'),o=>$('#dOk').classList.toggle('on',o.hist.length>0&&(demo.algo?.lv==='cfop'?cfopStateSolved(demo.algo,o.cubies):o.solved())));
 let demoCtx=[];
 let caseReturn='#cours';
-function choicesFor(algo){return [{name:'Algorithme de référence',seq:algo.seq},...(variants[algo.id]||[])]}
+const F2L_SOURCE_CASES={
+ A1:18,A2:17,A3:24,A4:23,B1:21,B2:20,B3:22,B4:19,
+ C1:1,C2:11,C3:13,C4:15,D1:3,D2:7,D3:5,D4:9,
+ E1:2,E2:12,E3:16,E4:14,F1:4,F2:8,F3:6,F4:10,
+ G1:28,G2:29,G3:26,G4:25,G5:27,G6:30,
+ H1:31,H2:32,H3:33,H4:34,H5:35,H6:36,
+ I1:38,I2:40,I3:37,I4:39,I5:41
+};
+const OLL_SOURCE_CASES={
+ 'Ligne horizontale':45,
+ 'Point (Aucune arête jaune)':2,
+ 'Sune':27,
+ 'H (Double phares)':21,
+ 'Pi (Croix + 2 phares à gauche)':22,
+ 'Headlights / U (Phares devant)':23,
+ 'Caméléon / T':24
+};
+const CURATED_VARIANTS={
+ 'Insertion adjacente rapide':[
+  {name:'Min2Phase · alternative calculée',seq:"L R' L' F D' R"}
+ ],
+ 'Arête opposée inversée':[
+  {name:'Min2Phase · alternative calculée',seq:"B F B' R' D' R F2"}
+ ],
+ 'Exemple complet 6 mouvements':[
+  {name:'Min2Phase · alternative calculée',seq:"R' F U' L R F' D' R2"}
+ ],
+ 'Petit L (en haut à gauche)':[
+  {name:'CuberPal · autre prise en main',seq:"U2 f R U R' U' f'"}
+ ],
+ 'Anti-Sune':[
+  {name:'CuberPal',seq:"U' R' U' R U' R' U2 R"}
+ ],
+ 'Bowtie / L (Nœud papillon)':[
+  {name:'CuberPal',seq:"U' F R' F' r U R U' r'"}
+ ],
+ 'PLL T (Phares à gauche)':[
+  {name:'CuberPal',seq:"R2 U R2 U' R2 U' D R2 U' R2 U R2 D'"}
+ ],
+ 'PLL Y (Coins en diagonale)':[
+  {name:'CuberPal',seq:"F R' F R2 U' R' U' R U R' F' R U R' U' F'"}
+ ],
+ 'PLL Ua (Cycle anti-horaire)':[
+  {name:'CuberPal',seq:"M2 U M U2 M' U M2"}
+ ],
+ 'PLL Ub (Cycle horaire)':[
+  {name:'CuberPal',seq:"M2 U' M U2 M' U' M2"}
+ ],
+ 'PLL H (Échange opposé)':[
+  {name:'CuberPal',seq:"R2 U2 R U2 R2 U2 R2 U2 R U2 R2"}
+ ],
+ 'PLL Z (Échange adjacent)':[
+  {name:'CuberPal',seq:"R' U' R U' R U R U' R' U R U R2 U' R'"}
+ ]
+};
+const VARIANT_CACHE_TTL=24*60*60*1000;
+const VARIANT_ERROR_TTL=5*60*1000;
+const variantLoads={};
+function variantSourceFor(algo){
+  if(algo.lv!=='cfop')return null;
+  if(algo.cat.startsWith('f2l_')){
+    const match=algo.title.match(/^Cas ([A-I]\d+)$/),number=match&&F2L_SOURCE_CASES[match[1]];
+    return number?{category:'F2L',number}:null;
+  }
+  if(algo.cat==='c_oll'){
+    const number=OLL_SOURCE_CASES[algo.title];
+    return number?{category:'OLL',number}:null;
+  }
+  return null;
+}
+function validSequence(sequence){
+  const tokens=sequence.trim().split(/\s+/);
+  return tokens.length>0&&tokens.every(token=>/^[RLUDFBMESrludfbxyz](?:2|')?$/.test(token));
+}
+function stateAfterCase(algo,sequence){
+  return stateOf([...expandSeq(algo.seq).reverse().map(inv),...expandSeq(sequence)]);
+}
+function homePosition(index){return [Math.floor(index/9)-1,Math.floor(index/3)%3-1,index%3-1]}
+function cubieAtHome(cubie,home){
+  return cubie.p.every((position,axis)=>position===home[axis])&&cubie.st.every(([normal,color])=>COL[app(cubie.R,normal).map(Math.round).join()]===color);
+}
+function bottomLayersSolved(cubies){
+  return cubies.every((cubie,index)=>{
+    const home=homePosition(index);
+    return home[1]<0||cubieAtHome(cubie,home);
+  });
+}
+function cubeSolved(cubies){return cubies.every((cubie,index)=>cubieAtHome(cubie,homePosition(index)))}
+function turnCubies(cubies,move){
+  const [axis,layer,direction]=MV[move[0]],turns=move.endsWith('2')?2:1,sign=move.endsWith("'")?-1:1;
+  const rotation=rot(axis,direction*sign*turns*Math.PI/2);
+  return cubies.map(cubie=>{
+    const copy={p:cubie.p.slice(),R:cubie.R.map(row=>row.slice()),st:cubie.st.map(([normal,color])=>[normal,color])};
+    if(Math.round(copy.p[axis])===layer){
+      copy.R=rnd(mul(rotation,copy.R));
+      copy.p=app(rotation,copy.p).map(Math.round);
+    }
+    return copy;
+  });
+}
+function cubeSolvedWithAuf(cubies){
+  return ["","U","U'","U2"].some(auf=>cubeSolved(auf?turnCubies(cubies,auf):cubies));
+}
+function whiteCrossSolved(cubies){
+  return cubies.every((cubie,index)=>{
+    const home=homePosition(index);
+    return cubie.st.length!==2||!cubie.st.some(([,color])=>color==='#f4f4f0')||home[1]!==1||cubieAtHome(cubie,home);
+  });
+}
+function ollSolved(algo,cubies){
+  const edgesOnly=/Ligne|Petit L|Point/.test(algo.title);
+  return bottomLayersSolved(cubies)&&cubies
+    .filter(cubie=>edgesOnly?cubie.st.length===2:cubie.st.some(([,color])=>color==='#ffd23a'))
+    .every(cubie=>cubie.st.filter(([,color])=>color==='#ffd23a')
+      .every(([normal])=>app(cubie.R,normal).map(Math.round).join()==='0,-1,0'));
+}
+function cfopStateSolved(algo,cubies){
+  if(algo.cat==='c_cross')return whiteCrossSolved(cubies);
+  if(algo.cat.startsWith('f2l_'))return bottomLayersSolved(cubies);
+  if(algo.cat==='c_oll')return ollSolved(algo,cubies);
+  if(algo.cat==='c_pll')return cubeSolvedWithAuf(cubies);
+  return cubeSolved(cubies);
+}
+function validCfopVariant(algo,sequence){
+  if(!validSequence(sequence))return false;
+  return cfopStateSolved(algo,stateAfterCase(algo,sequence));
+}
+function moveScore(sequence){
+  return sequence.split(/\s+/).reduce((score,move)=>{
+    if(/^[xyz]/.test(move))return score+3;
+    if(/^[MES]$/.test(move))return score+1.5;
+    if(/^[rludfb]/.test(move))return score+1.4;
+    return score+1;
+  },0);
+}
+function choicesFor(algo){
+  const choices=[{name:'Algorithme de référence',seq:algo.seq}],seen=new Set([algo.seq]);
+  const automatic=[...(suggestionCache[algo.id]?.items||[]),...(CURATED_VARIANTS[algo.title]||[])];
+  for(const choice of [...automatic,...(variants[algo.id]||[])]){
+    if(!choice||typeof choice.seq!=='string'||seen.has(choice.seq)||!validCfopVariant(algo,choice.seq))continue;
+    seen.add(choice.seq);
+    choices.push(choice);
+  }
+  return choices;
+}
 function renderVariantSelect(algo,selectedSeq){
   const select=$('#variantSelect'),choices=choicesFor(algo);
   select.replaceChildren();
@@ -129,6 +275,90 @@ function renderVariantSelect(algo,selectedSeq){
     select.appendChild(option);
   });
   select.value=String(Math.max(0,choices.findIndex(v=>v.seq===selectedSeq)));
+}
+function generatedSolverVariant(algo){
+  const scrambled=stateOf(expandSeq(algo.seq).reverse().map(inv));
+  const answer=min2phase.solve(faceletsOf(scrambled));
+  if(/^Error/.test(answer))throw new Error('Le solveur intégré a échoué : '+answer);
+  const seq=answer.trim().split(/\s+/).filter(Boolean).join(' ');
+  if(!seq||!validCfopVariant(algo,seq))throw new Error('La solution calculée ne valide pas cette étape CFOP.');
+  return seq===algo.seq?[]:[{name:'Solution calculée · solveur intégré',seq}];
+}
+async function fetchVariantHtml(url){
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
+  try{
+    let response;
+    try{response=await fetch(url,{signal:controller.signal})}catch(error){throw new Error('Connexion à SpeedCubeDB impossible : '+error)}
+    if(!response.ok)throw new Error('SpeedCubeDB a répondu avec le statut '+response.status+'.');
+    try{return await response.text()}catch(error){throw new Error('Lecture de la réponse SpeedCubeDB impossible : '+error)}
+  }finally{clearTimeout(timeout)}
+}
+function updateVariantChoices(algo,message){
+  if(demo.algo!==algo)return;
+  const previous=demo.variantSeq,preferred=variantChoice[algo.id]||previous,choices=choicesFor(algo);
+  renderVariantSelect(algo,preferred);
+  const selected=choices.findIndex(choice=>choice.seq===preferred);
+  if(selected>=0&&preferred!==previous)selectVariant(selected);
+  $('#variantMessage').textContent=message;
+}
+async function loadCfopSuggestions(algo){
+  const source=variantSourceFor(algo);
+  if(!source)return;
+  const cached=suggestionCache[algo.id];
+  if(cached&&cached.expiresAt>Date.now()){
+    const message=cached.networkError
+      ?cached.items.length?'SpeedCubeDB est indisponible ; une solution du solveur intégré est proposée.':'SpeedCubeDB est indisponible ; les algorithmes enregistrés restent disponibles.'
+      :cached.items.some(item=>item.name.startsWith('Solution calculée'))
+        ?'Aucune variante externe vérifiée pour ce cas : une solution a été calculée par le solveur intégré.'
+        :cached.items.length?`${cached.items.length} variante${cached.items.length>1?'s':''} SpeedCubeDB vérifiée${cached.items.length>1?'s':''}.`
+          :'Aucune variante SpeedCubeDB vérifiée pour ce cas. La référence et tes variantes restent disponibles.';
+    updateVariantChoices(algo,message);
+    return;
+  }
+  if(variantLoads[algo.id])return variantLoads[algo.id];
+  const url='https://www.speedcubedb.com/category.algs.php?'+new URLSearchParams({
+    algname:`${source.category} ${source.number}`,d:'0',cat:source.category
+  });
+  variantLoads[algo.id]=(async()=>{
+    if(demo.algo===algo)$('#variantMessage').textContent='Recherche de variantes CFOP…';
+    try{
+      const html=await fetchVariantHtml(url);
+      const doc=new DOMParser().parseFromString(html,'text/html');
+      const sequences=[...doc.querySelectorAll('.formatted-alg')]
+        .map(element=>element.textContent.trim().replace(/[()]/g,'').replace(/\s+/g,' '))
+        .filter(sequence=>validSequence(sequence)&&sequence.split(/\s+/).length<=24&&sequence!==algo.seq)
+        .filter(sequence=>validCfopVariant(algo,sequence));
+      const unique=[...new Set(sequences)];
+      const items=unique.sort((a,b)=>moveScore(a)-moveScore(b)||a.split(/\s+/).length-b.split(/\s+/).length)
+        .slice(0,5).map(seq=>({name:'SpeedCubeDB',seq}));
+      if(!items.length&&algo.cat.startsWith('f2l_'))items.push(...generatedSolverVariant(algo));
+      suggestionCache[algo.id]={expiresAt:Date.now()+VARIANT_CACHE_TTL,items};
+      store();
+      const message=items.some(item=>item.name.startsWith('Solution calculée'))
+        ?'Aucune variante externe vérifiée pour ce cas : une solution a été calculée par le solveur intégré.'
+        :items.length?`${items.length} variante${items.length>1?'s':''} SpeedCubeDB vérifiée${items.length>1?'s':''}.`
+          :'Aucune variante SpeedCubeDB vérifiée pour ce cas. La référence et tes variantes restent disponibles.';
+      updateVariantChoices(algo,message);
+    }catch(error){
+      console.warn('Chargement des variantes CFOP impossible.',error);
+      let items=[],solverError='';
+      if(algo.cat.startsWith('f2l_')){
+        try{items=generatedSolverVariant(algo)}catch(fallbackError){
+          solverError=' Le solveur intégré a également échoué : '+fallbackError.message;
+          console.warn('Calcul de la solution F2L de secours impossible.',fallbackError);
+        }
+      }
+      suggestionCache[algo.id]={expiresAt:Date.now()+VARIANT_ERROR_TTL,items,networkError:true};
+      store();
+      const message=items.length
+        ?'SpeedCubeDB est indisponible ; une solution du solveur intégré est proposée.'
+        :'SpeedCubeDB est indisponible ; la référence et tes variantes restent disponibles.'+solverError;
+      updateVariantChoices(algo,message);
+    }finally{
+      delete variantLoads[algo.id];
+    }
+  })();
+  return variantLoads[algo.id];
 }
 const pieceKey=cubie=>cubie.st.map(([,color])=>color).sort().join('|');
 function movedPieces(sequence){
@@ -165,7 +395,7 @@ function focusForCase(algo,cubie){
 }
 function showCaseCube(algo,sequence){
   C2.build();
-  C2.instant(expandSeq(sequence).reverse().map(inv));
+  C2.instant(expandSeq(algo.seq).reverse().map(inv));
   C2.hist=[];C2.changed();
   const moved=movedPieces(sequence);
   const focus=C2.cubies.filter(cubie=>focusForCase(algo,cubie));
@@ -190,6 +420,7 @@ function openDemo(algo,ctx){
   if(algo.lv==='cfop'){
     renderVariantSelect(algo,chosen.seq);
     $('#variantMessage').textContent='Choisis une variante ou ajoute la tienne. Tes choix restent enregistrés sur cet appareil.';
+    void loadCfopSuggestions(algo);
   }
   syncCase();
   C2.resetView();
@@ -249,17 +480,12 @@ function selectVariant(index){
 }
 $('#variantSelect').onchange=e=>selectVariant(+e.target.value);
 function solvesCase(algo,sequence){
-  const cs=stateOf([...expandSeq(algo.seq).reverse().map(inv),...expandSeq(sequence)]);
-  return cs.every((c,i)=>{
-    const home=[Math.floor(i/9)-1,Math.floor(i/3)%3-1,i%3-1];
-    return c.p.every((n,j)=>n===home[j])&&c.st.every(([normal,color])=>COL[app(c.R,normal).map(Math.round).join()]===color);
-  });
+  return validCfopVariant(algo,sequence);
 }
 $('#variantForm').onsubmit=e=>{
   e.preventDefault();
-  const name=$('#variantName').value.trim(),seq=$('#variantSeq').value.trim(),tokens=seq?seq.split(/\s+/):[];
-  const valid=tokens.length&&tokens.every(t=>/^[RLUDFBMrlx](?:2|')?$/.test(t));
-  if(!valid){$('#variantMessage').textContent='Séquence invalide : utilise les mouvements R, L, U, D, F, B, M, r, l ou x.';return}
+  const name=$('#variantName').value.trim(),seq=$('#variantSeq').value.trim();
+  if(!validSequence(seq)){$('#variantMessage').textContent='Séquence invalide : utilise les mouvements du cube, les tranches M/E/S, les mouvements larges ou les rotations x/y/z.';return}
   if(!solvesCase(demo.algo,seq)){$('#variantMessage').textContent='Cette variante ne résout pas ce cas. Vérifie la séquence.';return}
   const list=variants[demo.algo.id]||(variants[demo.algo.id]=[]);
   if(choicesFor(demo.algo).some(v=>v.seq===seq)){$('#variantMessage').textContent='Cette séquence est déjà dans la liste.';return}

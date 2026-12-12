@@ -2,7 +2,7 @@
 const $=s=>document.querySelector(s);
 const COL={'0,-1,0':'#ffd23a','0,1,0':'#f4f4f0','0,0,1':'#1fb26b','0,0,-1':'#2f6bff','1,0,0':'#ff8a2a','-1,0,0':'#e8433f'};
 const FACES=[[[0,-1,0],'rotateX(90deg)'],[[0,1,0],'rotateX(-90deg)'],[[0,0,1],''],[[0,0,-1],'rotateY(180deg)'],[[1,0,0],'rotateY(90deg)'],[[-1,0,0],'rotateY(-90deg)']];
-const MV={M:[0,0,-1],R:[0,1,1],L:[0,-1,-1],U:[1,-1,-1],D:[1,1,1],F:[2,1,1],B:[2,-1,-1]};
+const MV={M:[0,0,-1],E:[1,0,1],S:[2,0,1],R:[0,1,1],L:[0,-1,-1],U:[1,-1,-1],D:[1,1,1],F:[2,1,1],B:[2,-1,-1]};
 const S=70, I3=[[1,0,0],[0,1,0],[0,0,1]];
 const mul=(A,B)=>A.map((_,i)=>[0,1,2].map(j=>A[i][0]*B[0][j]+A[i][1]*B[1][j]+A[i][2]*B[2][j]));
 const app=(M,v)=>M.map(r=>r[0]*v[0]+r[1]*v[1]+r[2]*v[2]);
@@ -69,16 +69,22 @@ function makeCube(host,onChange){
   ['pointerup','pointercancel'].forEach(t=>host.addEventListener(t,()=>{drag=null}));
   setView();o.build();return o}
 function scrambleSeq(n=20){const a=[];let last='';for(let i=0;i<n;i++){let f;do f='RLUDFB'[Math.random()*6|0];while(f===last);last=f;a.push(f+['',"'",'2'][Math.random()*3|0])}return a}
-// Expansion des mouvements avancés (r, l, M, x) pour l'animation 3D
+// Expansion des mouvements larges, tranches et rotations pour l'animation 3D
 function expandSeq(seqStr){
   const out=[],iv=m=>m==="'"?'':m==='2'?'2':"'";
   seqStr.trim().split(/\s+/).forEach(tok=>{
     if(!tok)return;
     const m=tok.endsWith("'")?"'":tok.endsWith('2')?'2':'',b=tok[0];
-    if('RLUDFBM'.includes(b))out.push(tok);
+    if('RLUDFBMES'.includes(b))out.push(tok);
     else if(b==='r')out.push('R'+m,'M'+iv(m));
     else if(b==='l')out.push('L'+m,'M'+m);
+    else if(b==='u')out.push('U'+m,'E'+iv(m));
+    else if(b==='d')out.push('D'+m,'E'+m);
+    else if(b==='f')out.push('F'+m,'S'+m);
+    else if(b==='b')out.push('B'+m,'S'+iv(m));
     else if(b==='x')out.push('R'+m,'M'+iv(m),'L'+iv(m));
+    else if(b==='y')out.push('U'+m,'E'+iv(m),'D'+iv(m));
+    else if(b==='z')out.push('F'+m,'S'+m,'B'+iv(m));
   });
   return out;
 }
